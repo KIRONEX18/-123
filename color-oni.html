@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>カメラ色鬼</title>
+<style>
+:root{
+  --bg:#0e0f12; --fg:#f5f5f2; --dim:rgba(245,245,242,.7);
+  --accent:#ffd23f; --warn:#ff5d4a;
+  --font:"Hiragino Sans","Noto Sans JP","Yu Gothic",system-ui,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);
+  overflow:hidden;overscroll-behavior:none;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+
+#stage{position:fixed;inset:0;background:#000;overflow:hidden}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#video.mirror{transform:scaleX(-1)}
+#hud{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
+/* 上部: お題 / ねらい / 残り時間 */
+#top{position:absolute;top:0;left:0;right:0;display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;
+  padding:calc(env(safe-area-inset-top,0px) + 12px) max(12px,env(safe-area-inset-right,0px)) 14px max(12px,env(safe-area-inset-left,0px));
+  background:linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,0));text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.cell{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+.lab{font-size:12px;letter-spacing:.1em;color:var(--dim)}
+.sw{display:block;width:52px;height:52px;border-radius:50%;border:3px solid #fff;background:#777;box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+.nm{font-size:14px;font-weight:700;height:18px}
+.time{font-size:46px;line-height:52px;font-weight:800;font-variant-numeric:tabular-nums}
+.time.warn{color:var(--warn)}
+.bar{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 0px);height:4px;background:rgba(255,255,255,.18)}
+.bar i{display:block;height:100%;background:var(--accent);transform-origin:left center;transform:scaleX(1)}
+.bar i.warn{background:var(--warn)}
+
+/* 下部: ショットボタン */
+#shot{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 34px);width:76px;height:76px;margin-left:-38px;
+  border:0;padding:0;border-radius:50%;background:#fff;cursor:pointer;
+  box-shadow:0 0 0 4px #000,0 0 0 8px #fff}
+#shot:active{transform:scale(.92)}
+#shot:disabled{opacity:.35}
+#shot:focus-visible,.btn:focus-visible{outline:3px solid var(--accent);outline-offset:6px}
+
+/* スタート画面 */
+#start{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  padding:max(24px,env(safe-area-inset-top,0px)) max(24px,env(safe-area-inset-right,0px)) max(24px,env(safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left,0px));
+  text-align:center;background:var(--bg)}
+.logo{position:relative;width:150px;height:150px;margin-bottom:6px}
+.logo .wheel{position:absolute;inset:15px;border-radius:50%;
+  background:conic-gradient(#d62828,#f77f00,#fcd116,#8bc34a,#2a9d3f,#5bc0eb,#1d4ed8,#7b2cbf,#f06292,#d62828)}
+.logo .h,.logo .v{position:absolute;background:#fff}
+.logo .h{left:0;right:0;top:50%;height:3px;margin-top:-1.5px}
+.logo .v{top:0;bottom:0;left:50%;width:3px;margin-left:-1.5px}
+.logo .hole{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:var(--bg);border:3px solid #fff}
+h1{margin:0;font-size:42px;line-height:1.1;font-weight:800;letter-spacing:.04em}
+.lead{margin:0;max-width:20em;font-size:16px;line-height:1.7;color:var(--dim)}
+.btn{appearance:none;border:0;background:var(--accent);color:#1a1405;font:inherit;font-size:22px;font-weight:800;
+  padding:16px 60px;border-radius:999px;cursor:pointer}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.5}
+.err{margin:0;min-height:1.6em;max-width:22em;font-size:14px;line-height:1.6;color:var(--warn)}
+
+/* 結果 */
+#result{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;background:rgba(8,9,12,.82);
+  padding:max(20px,env(safe-area-inset-top,0px)) max(20px,env(safe-area-inset-right,0px)) max(20px,env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px))}
+.card{width:min(100%,360px);display:grid;gap:16px;justify-items:center;text-align:center}
+.rtitle{margin:0;font-size:22px;font-weight:800}
+.score{display:flex;align-items:baseline;justify-content:center;gap:6px}
+.score b{font-size:84px;line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent)}
+.score span{font-size:20px;font-weight:700}
+.pair{display:flex;gap:28px;justify-content:center}
+.pair div{display:flex;flex-direction:column;align-items:center;gap:8px}
+.pair .sw{width:88px;height:88px}
+.pair small{font-size:13px;color:var(--dim)}
+.sw.none{background:repeating-linear-gradient(45deg,#444 0 6px,#2a2a2a 6px 12px)}
+.best{margin:0;font-size:14px;color:var(--dim);min-height:1.4em}
+
+@media (prefers-reduced-motion:reduce){#shot:active,.btn:active{transform:none}}
+</style>
+</head>
+<body>
+<main id="stage">
+  <video id="video" autoplay muted playsinline></video>
+  <canvas id="hud"></canvas>
+
+  <header id="top">
+    <div class="cell"><span class="lab">お題</span><span class="sw" id="swTarget"></span><span class="nm" id="nmTarget"></span></div>
+    <div class="cell"><span class="lab">ねらい</span><span class="sw" id="swAim"></span><span class="nm"></span></div>
+    <div class="cell"><span class="lab">のこり</span><span class="time" id="time">20</span></div>
+    <div class="bar"><i id="barFill"></i></div>
+  </header>
+
+  <button id="shot" aria-label="撮る" disabled></button>
+
+  <section id="result" hidden>
+    <div class="card">
+      <p class="rtitle" id="rTitle"></p>
+      <div class="score"><b id="rScore">0</b><span>てん</span></div>
+      <div class="pair">
+        <div><span class="sw" id="rTarget"></span><small id="rTargetName">お題</small></div>
+        <div><span class="sw" id="rShot"></span><small>あなたの色</small></div>
+      </div>
+      <p class="best" id="rBest"></p>
+      <button class="btn" id="againBtn">もういちど</button>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="logo" aria-hidden="true"><i class="wheel"></i><i class="h"></i><i class="v"></i><i class="hole"></i></div>
+    <h1>カメラ色鬼</h1>
+    <p class="lead">お題の色を探して、照準のまんなかに入れてショット。<br>制限時間は20秒です。</p>
+    <button class="btn" id="startBtn">スタート</button>
+    <p class="err" id="err" role="alert"></p>
+  </section>
+</main>
+
+<script>
+// --- pure helpers
+const COLORS = [
+  {n:'あか', c:[214,40,40]}, {n:'だいだい', c:[245,127,23]}, {n:'きいろ', c:[252,209,22]},
+  {n:'きみどり', c:[139,195,74]}, {n:'みどり', c:[42,157,63]}, {n:'みずいろ', c:[91,192,235]},
+  {n:'あお', c:[29,78,216]}, {n:'むらさき', c:[123,44,191]}, {n:'ピンク', c:[240,98,146]},
+  {n:'ちゃいろ', c:[123,74,42]}, {n:'はいいろ', c:[138,138,138]}, {n:'しろ', c:[242,242,242]}, {n:'くろ', c:[26,26,26]}
+];
+function rgbCss(c){ return 'rgb(' + Math.round(c[0]) + ',' + Math.round(c[1]) + ',' + Math.round(c[2]) + ')'; }
+function srgbToLab(c){
+  const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const R = lin(c[0]), G = lin(c[1]), B = lin(c[2]);
+  const X = (R * 0.4124564 + G * 0.3575761 + B * 0.1804375) / 0.95047;
+  const Y = (R * 0.2126729 + G * 0.7151522 + B * 0.0721750);
+  const Z = (R * 0.0193339 + G * 0.1191920 + B * 0.9503041) / 1.08883;
+  const f = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  const fx = f(X), fy = f(Y), fz = f(Z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+// 見た目の色の差(CIELAB距離)が小さいほど高得点。差0で100点、差10で約73点、差20で約53点、差40で約29点。
+function calcScore(a, b){
+  const A = srgbToLab(a), B = srgbToLab(b);
+  const d = Math.hypot(A[0] - B[0], A[1] - B[1], A[2] - B[2]);
+  return Math.round(100 * Math.exp(-d / 32));
+}
+function rating(score){
+  if (score >= 90) return 'ぴったり！天才！';
+  if (score >= 75) return 'すごい！ほぼ同じ色';
+  if (score >= 50) return 'いい感じ！';
+  if (score >= 25) return 'おしい…';
+  return 'ちがう色だった…';
+}
+// --- end pure helpers
+
+(() => {
+  'use strict';
+  const LIMIT = 20000;          // 制限時間(ms)
+  const SAMPLE = 0.25;          // 照準の背景を調べる縮小率
+  const BEST_KEY = 'camera-iro-oni-best';
+
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), video = $('video'), hud = $('hud'), hctx = hud.getContext('2d');
+  const swTarget = $('swTarget'), nmTarget = $('nmTarget'), swAim = $('swAim');
+  const timeEl = $('time'), fill = $('barFill'), shotBtn = $('shot');
+  const startScreen = $('start'), startBtn = $('startBtn'), errEl = $('err');
+  const result = $('result');
+
+  const sampler = document.createElement('canvas');
+  const sctx = sampler.getContext('2d', { willReadFrequently: true });
+  const tiny = document.createElement('canvas'); tiny.width = tiny.height = 8;
+  const tctx = tiny.getContext('2d', { willReadFrequently: true });
+
+  let W = 0, H = 0, dpr = 1, mirror = false;
+  let state = 'idle', target = COLORS[0], startTime = 0, raf = 0, lastTarget = -1;
+  let lastAim = [128, 128, 128];
+  let segs = [];
+
+  // 照準を短い線分に分けて持つ。線分ごとに背景の明るさを見て黒/白を決める。
+  function buildSegs(){
+    const cx = W / 2, cy = H / 2;
+    const R = Math.max(64, Math.min(140, Math.min(W, H) * 0.21));
+    const ring = 14, out = R * 1.4, inner = ring + 2;
+    segs = [];
+    const arcs = (r, n, w) => {
+      const da = Math.PI * 2 / n;
+      for (let i = 0; i < n; i++){
+        const a0 = i * da, am = a0 + da / 2;
+        segs.push({ k:'a', cx, cy, r, a0, a1:a0 + da + 0.03, w, mx:cx + Math.cos(am) * r, my:cy + Math.sin(am) * r, lum:-1, black:true });
+      }
+    };
+    arcs(R, 72, 4);       // 外側の円
+    arcs(ring, 16, 4);    // まんなかの穴のふち
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      for (let t = inner; t < out; t += 6){
+        const t1 = Math.min(out, t + 6.6), tm = (t + t1) / 2;
+        segs.push({ k:'l', x0:cx + dx * t, y0:cy + dy * t, x1:cx + dx * t1, y1:cy + dy * t1, w:3, mx:cx + dx * tm, my:cy + dy * tm, lum:-1, black:true });
+      }
+    }
+  }
+
+  function resize(){
+    const r = stage.getBoundingClientRect();
+    W = Math.round(r.width); H = Math.round(r.height);
+    dpr = Math.min(window.devicePixelRatio || 1, 3);
+    hud.width = Math.round(W * dpr); hud.height = Math.round(H * dpr);
+    sampler.width = Math.max(8, Math.round(W * SAMPLE));
+    sampler.height = Math.max(8, Math.round(H * SAMPLE));
+    buildSegs();
+  }
+
+  function lumAt(img, w, h, x, y){
+    let sum = 0, n = 0;
+    const xi = Math.round(x), yi = Math.round(y);
+    for (let j = -1; j <= 1; j++){
+      const yy = yi + j; if (yy < 0 || yy >= h) continue;
+      for (let i = -1; i <= 1; i++){
+        const xx = xi + i; if (xx < 0 || xx >= w) continue;
+        const p = (yy * w + xx) * 4;
+        sum += 0.2126 * img[p] + 0.7152 * img[p + 1] + 0.0722 * img[p + 2]; n++;
+      }
+    }
+    return n ? sum / n / 255 : 0.5;
+  }
+
+  // 照準のまんなかの穴から見えている色(穴の中の平均)
+  function centerColor(){
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return lastAim;
+    const sc = Math.max(W / vw, H / vh);
+    const half = 8 / sc;
+    try {
+      tctx.drawImage(video, vw / 2 - half, vh / 2 - half, half * 2, half * 2, 0, 0, 8, 8);
+      const d = tctx.getImageData(0, 0, 8, 8).data;
+      let r = 0, g = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4){ r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+      const n = d.length / 4;
+      lastAim = [r / n, g / n, b / n];
+    } catch (e) {}
+    return lastAim;
+  }
+
+  function updateTimer(rem){
+    const s = String(Math.ceil(rem / 1000));
+    if (timeEl.textContent !== s) timeEl.textContent = s;
+    const warn = rem <= 5000;
+    timeEl.classList.toggle('warn', warn);
+    fill.classList.toggle('warn', warn);
+    fill.style.transform = 'scaleX(' + Math.max(0, rem / LIMIT) + ')';
+  }
+
+  function frame(now){
+    if (state !== 'playing') return;
+    const rem = LIMIT - (now - startTime);
+    if (rem <= 0){ finish(false); return; }
+    updateTimer(rem);
+
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (vw > 0 && vh > 0){
+      const sw = sampler.width, sh = sampler.height, sx = sw / W, sy = sh / H;
+      const sc = Math.max(W / vw, H / vh), dw = vw * sc, dh = vh * sc;
+      const ox = (W - dw) / 2, oy = (H - dh) / 2;
+      if (mirror) sctx.setTransform(-1, 0, 0, 1, sw, 0); else sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.drawImage(video, ox * sx, oy * sy, dw * sx, dh * sy);
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      const img = sctx.getImageData(0, 0, sw, sh).data;
+      for (const s of segs){
+        const l = lumAt(img, sw, sh, s.mx * sx, s.my * sy);
+        if (s.lum < 0){ s.lum = l; s.black = l > 0.46; continue; }
+        s.lum = s.lum * 0.6 + l * 0.4;
+        if (s.black){ if (s.lum < 0.41) s.black = false; }
+        else if (s.lum > 0.51) s.black = true;
+      }
+      swAim.style.background = rgbCss(centerColor());
+    }
+
+    hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    hctx.clearRect(0, 0, W, H);
+    hctx.lineCap = 'butt';
+    for (const s of segs){
+      hctx.strokeStyle = s.black ? '#000' : '#fff';
+      hctx.lineWidth = s.w;
+      hctx.beginPath();
+      if (s.k === 'a') hctx.arc(s.cx, s.cy, s.r, s.a0, s.a1);
+      else { hctx.moveTo(s.x0, s.y0); hctx.lineTo(s.x1, s.y1); }
+      hctx.stroke();
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  function newRound(){
+    let i;
+    do { i = Math.floor(Math.random() * COLORS.length); } while (i === lastTarget);
+    lastTarget = i; target = COLORS[i];
+    swTarget.style.background = rgbCss(target.c);
+    nmTarget.textContent = target.n;
+    result.hidden = true;
+    for (const s of segs) s.lum = -1;
+    timeEl.textContent = String(LIMIT / 1000);
+    timeEl.classList.remove('warn'); fill.classList.remove('warn');
+    fill.style.transform = 'scaleX(1)';
+    shotBtn.disabled = false;
+    state = 'playing';
+    video.play().catch(() => {});
+    startTime = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+
+  function finish(shot){
+    if (state !== 'playing') return;
+    state = 'result';
+    cancelAnimationFrame(raf);
+    shotBtn.disabled = true;
+    let score = 0, rgb = null;
+    if (shot){ rgb = centerColor(); score = calcScore(rgb, target.c); if (navigator.vibrate) navigator.vibrate(30); }
+    video.pause();
+
+    let prev = 0, best = 0;
+    try { prev = Number(localStorage.getItem(BEST_KEY)) || 0; best = Math.max(prev, score); localStorage.setItem(BEST_KEY, String(best)); }
+    catch (e) { best = score; }
+
+    $('rTitle').textContent = shot ? rating(score) : 'じかんぎれ！';
+    $('rScore').textContent = String(score);
+    $('rTarget').style.background = rgbCss(target.c);
+    $('rTargetName').textContent = 'お題：' + target.n;
+    const mine = $('rShot');
+    mine.classList.toggle('none', !shot);
+    mine.style.background = shot ? rgbCss(rgb) : '';
+    $('rBest').textContent = (score > prev && score > 0) ? 'ベスト更新！' : 'ベスト ' + best + ' てん';
+    result.hidden = false;
+  }
+
+  startBtn.addEventListener('click', async () => {
+    errEl.textContent = '';
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+      errEl.textContent = 'このページではカメラが使えません。https:// のページとして開いてください。';
+      return;
+    }
+    startBtn.disabled = true;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+    } catch (e) {
+      errEl.textContent = 'カメラを使えませんでした。ブラウザでカメラを許可してから、もう一度スタートを押してください。';
+      startBtn.disabled = false;
+      return;
+    }
+    video.srcObject = stream;
+    if (video.readyState < 1) await new Promise(res => video.addEventListener('loadedmetadata', res, { once: true }));
+    try { await video.play(); } catch (e) {}
+    const st = stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings() : {};
+    mirror = st.facingMode === 'user';
+    video.classList.toggle('mirror', mirror);
+    startScreen.hidden = true;
+    startBtn.disabled = false;
+    resize();
+    newRound();
+  });
+
+  shotBtn.addEventListener('click', () => finish(true));
+  $('againBtn').addEventListener('click', newRound);
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && state === 'playing'){ e.preventDefault(); finish(true); }
+  });
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
+</body>
+</html>
